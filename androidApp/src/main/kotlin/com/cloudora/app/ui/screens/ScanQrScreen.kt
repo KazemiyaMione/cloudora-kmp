@@ -1,7 +1,11 @@
 package com.cloudora.app.ui.screens
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Size as AndroidSize
 import android.view.MotionEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -68,6 +72,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,6 +100,11 @@ import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,15 +131,11 @@ fun ScanQrScreen(
     var manualInput by rememberSaveable { mutableStateOf("") }
 
     val scanningGate = remember { AtomicBoolean(true) }
+    val coroutineScope = rememberCoroutineScope()
 
     val galleryScanner = remember {
         val options = BarcodeScannerOptions.Builder()
-            .setBarcodeFormats(
-                Barcode.FORMAT_QR_CODE,
-                Barcode.FORMAT_DATA_MATRIX,
-                Barcode.FORMAT_AZTEC,
-                Barcode.FORMAT_CODE_128,
-            )
+            .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
             .build()
         BarcodeScanning.getClient(options)
     }
@@ -156,27 +162,16 @@ fun ScanQrScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         galleryError = null
-        runCatching {
-            val inputImage = InputImage.fromFilePath(context, uri)
-            galleryScanner.process(inputImage)
-                .addOnSuccessListener { barcodes ->
-                    val raw = barcodes
-                        .firstOrNull { !it.rawValue.isNullOrBlank() }
-                        ?.rawValue
-                    if (!raw.isNullOrBlank()) {
-                        isScanning = false
-                        scanningGate.set(false)
-                        lastScannedRaw = raw
-                        viewModel.resolveQrCode(raw, onDeviceResolved)
-                    } else {
-                        galleryError = "未在所选图片中识别到二维码"
-                    }
-                }
-                .addOnFailureListener { e ->
-                    galleryError = e.message ?: "相册图片识别失败"
-                }
-        }.onFailure { e ->
-            galleryError = e.message ?: "无法读取所选图片"
+        coroutineScope.launch {
+            val raw = scanGalleryImageMultiPass(context, uri, galleryScanner)
+            if (!raw.isNullOrBlank()) {
+                isScanning = false
+                scanningGate.set(false)
+                lastScannedRaw = raw
+                viewModel.resolveQrCode(raw, onDeviceResolved)
+            } else {
+                galleryError = "未在所选图片中识别到二维码，请确保二维码清晰完整或裁剪后重试"
+            }
         }
     }
 
@@ -731,4 +726,106 @@ private fun QrCameraPreview(
             previewView
         },
     )
+}
+
+/**
+ * Robust multi-pass gallery QR decoder:
+ * 1) Decodes bitmap via ContentResolver with safe downsampling (handles Photo Picker URIs & huge 4K photos).
+ * 2) Tries full image (up to 1600px), then 960px downscaled, then center 70% crop, and finally InputImage.fromFilePath.
+ */
+private suspend fun scanGalleryImageMultiPass(
+    context: Context,
+    uri: Uri,
+    scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
+): String? = withContext(Dispatchers.IO) {
+    val bitmapsToRecycle = mutableListOf<Bitmap>()
+    try {
+        val decoded = decodeSampledBitmap(context, uri, maxSide = 1600)
+        if (decoded != null) {
+            bitmapsToRecycle.add(decoded)
+
+            // Pass 1: full decoded bitmap
+            processBitmapForQr(scanner, decoded)?.let { return@withContext it }
+
+            // Pass 2: smaller scale (MLKit sometimes handles dense QR better at ~960px)
+            if (maxOf(decoded.width, decoded.height) > 960) {
+                val scale = 960f / maxOf(decoded.width, decoded.height).toFloat()
+                val smaller = Bitmap.createScaledBitmap(
+                    decoded,
+                    (decoded.width * scale).toInt().coerceAtLeast(1),
+                    (decoded.height * scale).toInt().coerceAtLeast(1),
+                    true,
+                )
+                bitmapsToRecycle.add(smaller)
+                processBitmapForQr(scanner, smaller)?.let { return@withContext it }
+            }
+
+            // Pass 3: center 70% crop (helps when QR is embedded in a full-screen screenshot)
+            val cropW = (decoded.width * 0.72f).toInt().coerceAtLeast(1)
+            val cropH = (decoded.height * 0.72f).toInt().coerceAtLeast(1)
+            val startX = ((decoded.width - cropW) / 2).coerceAtLeast(0)
+            val startY = ((decoded.height - cropH) / 2).coerceAtLeast(0)
+            val centerCrop = Bitmap.createBitmap(decoded, startX, startY, cropW, cropH)
+            bitmapsToRecycle.add(centerCrop)
+            processBitmapForQr(scanner, centerCrop)?.let { return@withContext it }
+        }
+
+        // Pass 4: fallback to MLKit's native EXIF-aware file path loader
+        val fileImage = runCatching { InputImage.fromFilePath(context, uri) }.getOrNull()
+        if (fileImage != null) {
+            processInputImageForQr(scanner, fileImage)?.let { return@withContext it }
+        }
+        null
+    } finally {
+        bitmapsToRecycle.forEach { runCatching { if (!it.isRecycled) it.recycle() } }
+    }
+}
+
+private fun decodeSampledBitmap(context: Context, uri: Uri, maxSide: Int): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sampleSize = 1
+    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+    while (maxDim > 0 && (maxDim / sampleSize) > maxSide * 2) {
+        sampleSize *= 2
+    }
+    val opts = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    val raw = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+        ?: return@runCatching null
+    val curMax = maxOf(raw.width, raw.height)
+    if (curMax > maxSide) {
+        val scale = maxSide.toFloat() / curMax.toFloat()
+        val scaled = Bitmap.createScaledBitmap(
+            raw,
+            (raw.width * scale).toInt().coerceAtLeast(1),
+            (raw.height * scale).toInt().coerceAtLeast(1),
+            true,
+        )
+        raw.recycle()
+        scaled
+    } else {
+        raw
+    }
+}.getOrNull()
+
+private suspend fun processBitmapForQr(
+    scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
+    bitmap: Bitmap,
+): String? = processInputImageForQr(scanner, InputImage.fromBitmap(bitmap, 0))
+
+private suspend fun processInputImageForQr(
+    scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
+    image: InputImage,
+): String? = suspendCancellableCoroutine { cont ->
+    scanner.process(image)
+        .addOnSuccessListener { barcodes ->
+            val value = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
+            if (cont.isActive) cont.resume(value)
+        }
+        .addOnFailureListener {
+            if (cont.isActive) cont.resume(null)
+        }
 }

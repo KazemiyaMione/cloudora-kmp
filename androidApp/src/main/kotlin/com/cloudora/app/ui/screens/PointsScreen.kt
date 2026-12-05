@@ -161,55 +161,58 @@ fun PointsScreen(
                             )
                         }
 
-                        Button(
-                            onClick = { viewModel.claimAllMissions() },
-                            enabled = !uiState.autoClaiming && !uiState.isLoading &&
-                                uiState.claimCooldownSeconds == 0 &&
-                                missions.any { !isMissionExhausted(taskData, it) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            val cooldown = uiState.claimCooldownSeconds
-                            Text(
-                                when {
-                                    uiState.autoClaiming -> "一键领取中…"
-                                    cooldown > 0 -> "服务端限流冷却中 ${cooldown}s"
-                                    else -> "一键领取全部任务"
-                                },
-                            )
-                        }
+                        // Mission auto-claim controls masked off for open-source build (daily check-in remains active)
+                        androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Button(
+                                    onClick = {},
+                                    enabled = false,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text("一键领取全部任务")
+                                }
 
-                        if (uiState.claimCooldownSeconds > 0) {
-                            Text(
-                                text = "刚刚领取太快，服务端返回「请求过于频繁」(-98)。" +
-                                    "已进入本地冷却，冷却结束前不会自动重试，避免越试越慢。",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "任务间隔",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    listOf(0, 5, 8, 10, 15).forEach { seconds ->
+                                        FilterChip(
+                                            selected = uiState.claimDelaySeconds == seconds,
+                                            onClick = {},
+                                            enabled = false,
+                                            label = { Text("${seconds}s") },
+                                        )
+                                    }
+                                }
+                            }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = "任务间隔",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            listOf(0, 5, 8, 10, 15).forEach { seconds ->
-                                FilterChip(
-                                    selected = uiState.claimDelaySeconds == seconds,
-                                    onClick = { viewModel.updateClaimDelay(seconds) },
-                                    label = { Text("${seconds}s") },
-                                )
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                                modifier = Modifier.matchParentSize(),
+                            ) {
+                                androidx.compose.foundation.layout.Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(12.dp),
+                                ) {
+                                    Text(
+                                        text = "开源版暂不开放任务一键领取，仅保留上方每日签到与积分查看",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
-
-                        Text(
-                            text = "领取依据服务端任务次数（limits）；遇到频控会自动重试。",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
 
@@ -623,16 +626,26 @@ private fun MissionCard(
                 }
             }
 
-            FilledTonalButton(
-                onClick = onClaim,
-                enabled = !claiming && !autoClaiming && !exhausted && cooldownSeconds == 0,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                when {
-                    claiming -> Text("领取中…")
-                    exhausted -> Text("已领完（次数上限）")
-                    cooldownSeconds > 0 -> Text("限流冷却中 ${cooldownSeconds}s")
-                    else -> Text("领取 +${mission.score ?: 0} 积分")
+            androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
+                FilledTonalButton(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("领取 +${mission.score ?: 0} 积分")
+                }
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                    modifier = Modifier.matchParentSize(),
+                ) {
+                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "暂未开放领取（仅展示任务）",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

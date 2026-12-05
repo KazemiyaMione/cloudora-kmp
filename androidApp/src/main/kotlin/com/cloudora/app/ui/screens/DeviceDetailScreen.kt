@@ -545,15 +545,27 @@ private fun DeviceRunningStatusCard(
         }
     }
 
+    var localRunStartMs by remember(isRunning) {
+        mutableLongStateOf(if (isRunning) System.currentTimeMillis() else 0L)
+    }
+
     val expSMs = normalizeEpochMs(gene?.expS)
     val expEMs = normalizeEpochMs(gene?.expE)
+    val geneTimeRaw = gene?.time ?: 0L
+    val geneTimeEpochMs = if (geneTimeRaw >= 1_000_000_000L) normalizeEpochMs(geneTimeRaw) else null
+    val maxReasonableElapsedMs = 24L * 3600L * 1000L
+
     val timerDisplay = when {
-        expEMs != null && expEMs > nowMs ->
+        expEMs != null && expEMs > nowMs && (expEMs - nowMs) <= maxReasonableElapsedMs ->
             "预计剩余：${formatDurationSeconds((expEMs - nowMs) / 1000L)}"
-        expSMs != null && expSMs <= nowMs ->
+        expSMs != null && expSMs <= nowMs && (nowMs - expSMs) <= maxReasonableElapsedMs ->
             "已运行：${formatDurationSeconds((nowMs - expSMs) / 1000L)}"
-        (gene?.time ?: 0L) > 0L ->
-            "计时：${formatDurationSeconds(gene!!.time!!)}"
+        geneTimeEpochMs != null && geneTimeEpochMs <= nowMs && (nowMs - geneTimeEpochMs) <= maxReasonableElapsedMs ->
+            "已运行：${formatDurationSeconds((nowMs - geneTimeEpochMs) / 1000L)}"
+        geneTimeRaw in 1L..86_400L ->
+            "计时：${formatDurationSeconds(geneTimeRaw)}"
+        isRunning && localRunStartMs > 0L ->
+            "已运行：${formatDurationSeconds(((nowMs - localRunStartMs).coerceAtLeast(0L)) / 1000L)}"
         else -> null
     }
 

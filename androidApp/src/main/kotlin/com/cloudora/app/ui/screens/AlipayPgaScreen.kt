@@ -439,8 +439,6 @@ fun AlipayPgaScreen(
 
                         HorizontalDivider()
 
-                        PgaInfoRow(label = "用户 UID", value = uid)
-                        PgaInfoRow(label = "支付宝绑定", value = formatAlipayBindSummary(cas))
                         PgaInfoRow(
                             label = "个人积分",
                             value = personalScoreText,
@@ -449,11 +447,12 @@ fun AlipayPgaScreen(
                             label = "积分抵扣",
                             value = if (account?.useScore == 1) "已开启" else "未开启",
                         )
-                        PgaInfoRow(
-                            label = "欠费余额",
-                            value = "¥${formatPgaAmount(account?.arrear ?: 0.0)}",
-                        )
-                        PgaInfoRow(label = "服务地址", value = baseUrl)
+                        if ((account?.arrear ?: 0.0) > 0.0) {
+                            PgaInfoRow(
+                                label = "欠费余额",
+                                value = "¥${formatPgaAmount(account?.arrear ?: 0.0)}",
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(2.dp))
 
@@ -504,97 +503,54 @@ fun AlipayPgaScreen(
                     }
                 }
 
-                // Enterprise ID selector & PGA Status Card
-                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                // PGA Status & Action Card (hides raw EID, signing codes, AppID, and channel IDs)
+                ExpressiveTonalCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(
-                            text = "支付宝代扣签约",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            OutlinedTextField(
-                                value = eidText,
-                                onValueChange = { eidText = it },
-                                label = { Text("机构 EID（可选查询）") },
-                                placeholder = { Text("输入机构 ID 查询签约状态") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                            )
-                            FilledTonalButton(
-                                onClick = {
-                                    viewModel.loadPgaInfo(activeEid.ifBlank { null })
-                                },
-                                enabled = !uiState.isLoading,
-                                shape = LocalExpressiveShapes.current.buttonShape,
-                            ) {
-                                Text("查询")
-                            }
-                        }
-
-                        HorizontalDivider()
-
-                        val pgaStatus = uiState.pgaStatus
-                        PgaInfoRow(
-                            label = "签约状态",
-                            value = pgaStatus?.let { pgaStatusLabel(it.status) } ?: "未查询",
-                        )
-                        pgaStatus?.code?.takeIf { it.isNotBlank() }?.let { code ->
-                            PgaInfoRow(label = "签约码 (Code)", value = code)
-                        }
-                        pgaStatus?.appId?.takeIf { it.isNotBlank() }?.let { appId ->
-                            PgaInfoRow(label = "AppID", value = appId)
-                        }
-
-                        if (uiState.pgaChannels.isNotEmpty()) {
-                            HorizontalDivider()
                             Text(
-                                text = "机构支持签约渠道",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = "支付宝免密 / 代扣",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
                             )
-                            uiState.pgaChannels.forEach { channel ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = channel.name ?: "代付渠道",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                        channel.desc?.takeIf { it.isNotBlank() }?.let { desc ->
-                                            Text(
-                                                text = desc,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant,
-                                    ) {
-                                        Text(
-                                            text = "type=${channel.type ?: "-"}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        )
-                                    }
-                                }
+                            val pgaStatus = uiState.pgaStatus
+                            Surface(
+                                shape = LocalExpressiveShapes.current.chipShape,
+                                color = if (pgaStatus?.status == 1) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                            ) {
+                                Text(
+                                    text = pgaStatus?.let { pgaStatusLabel(it.status) } ?: "未查询",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (pgaStatus?.status == 1) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
                             }
+                        }
+
+                        actionFeedback?.let { feedback ->
+                            Text(
+                                text = feedback,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium,
+                            )
                         }
 
                         // Always enabled when not loading (sign-pga does not require eid)
@@ -682,146 +638,6 @@ fun AlipayPgaScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("解除代扣签约")
-                        }
-                    }
-                }
-
-                // Sign Result Card
-                uiState.pgaSignResult?.let { signResult ->
-                    ElevatedCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.elevatedCardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        ),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Text(
-                                text = "支付宝签约参数",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-
-                            val code = signResult.code?.takeIf { it.isNotBlank() }
-                            val sign = signResult.sign?.takeIf { it.isNotBlank() }
-
-                            if (sign != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = sign,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        maxLines = 4,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(10.dp),
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Button(
-                                        onClick = { launchAlipayAuth(sign) },
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("打开支付宝授权签约")
-                                    }
-                                    FilledTonalButton(
-                                        onClick = {
-                                            AlipayLauncher.copyToClipboard(context, "PGA Sign", sign)
-                                            actionFeedback = "已复制授权签约参数到剪贴板"
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.ContentCopy,
-                                            contentDescription = "复制授权参数",
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (code != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = "PGA Code: $code",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.padding(10.dp),
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Button(
-                                        onClick = {
-                                            val result = AlipayLauncher.launchPgaMiniProgram(context, code)
-                                            actionFeedback = result.fold(
-                                                onSuccess = { "已拉起支付宝小程序签约" },
-                                                onFailure = { it.message ?: "拉起支付宝小程序失败" },
-                                            )
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("打开支付宝小程序签约")
-                                    }
-                                    FilledTonalButton(
-                                        onClick = {
-                                            AlipayLauncher.copyToClipboard(context, "PGA Code", code)
-                                            actionFeedback = "已复制签约码到剪贴板"
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.ContentCopy,
-                                            contentDescription = "复制签约码",
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (code == null && sign == null) {
-                                Text(
-                                    text = "服务端未返回可跳转的签约码或授权参数。",
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-
-                            actionFeedback?.let { feedback ->
-                                Text(
-                                    text = feedback,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            }
                         }
                     }
                 }

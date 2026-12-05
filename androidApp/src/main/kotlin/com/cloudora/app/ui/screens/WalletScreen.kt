@@ -1,5 +1,6 @@
 package com.cloudora.app.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -32,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.PrimaryTabRow
@@ -41,6 +45,10 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.platform.LocalContext
+import com.cloudora.app.pay.AlipayLauncher
+import com.cloudora.app.ui.theme.LocalExpressiveShapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -83,6 +91,18 @@ fun WalletScreen(
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var pendingRefundTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var selectedBillForDetail by remember { mutableStateOf<BillData?>(null) }
+    val context = LocalContext.current
+
+    selectedBillForDetail?.let { detailBill ->
+        BillDetailSheet(
+            bill = detailBill,
+            onCopyId = { id ->
+                AlipayLauncher.copyToClipboard(context, "Cloudora Bill ID", id)
+            },
+            onDismiss = { selectedBillForDetail = null },
+        )
+    }
 
     val walletReq = uiState.walletReq
     val defaultWallet = walletReq?.aw
@@ -346,7 +366,10 @@ fun WalletScreen(
                             items = uiState.bills,
                             key = { it.id ?: "${it.ctime ?: 0L}_${it.hashCode()}" },
                         ) { bill ->
-                            BillItemCard(bill = bill)
+                            BillItemCard(
+                                bill = bill,
+                                onClick = { selectedBillForDetail = bill },
+                            )
                         }
                     }
                 }
@@ -508,7 +531,10 @@ private fun WalletMetric(label: String, amount: Double) {
 }
 
 @Composable
-private fun BillItemCard(bill: BillData) {
+private fun BillItemCard(
+    bill: BillData,
+    onClick: () -> Unit,
+) {
     val billCata = bill.cata ?: 0
     val billCtime = bill.ctime ?: 0L
     val billStatus = bill.status ?: 0
@@ -532,7 +558,11 @@ private fun BillItemCard(bill: BillData) {
         else -> null
     }
 
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+    ElevatedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -658,4 +688,163 @@ private fun formatWalletTimestamp(timestamp: Long): String {
     if (timestamp <= 0L) return "--"
     val millis = if (timestamp < 10_000_000_000L) timestamp * 1000L else timestamp
     return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(millis))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BillDetailSheet(
+    bill: BillData,
+    onCopyId: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val shapes = LocalExpressiveShapes.current
+    val billStatus = bill.status ?: 0
+    val billCata = bill.cata ?: 0
+    val billType = bill.type ?: 0
+    val billDir = bill.dir ?: 0
+    val billDiscount = bill.discount ?: 0.0
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = shapes.heroCardShape,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "账单详情",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Surface(
+                    shape = shapes.chipShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Text(
+                        text = billStatusLabel(billStatus),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            Surface(
+                shape = shapes.cardShape,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = when (billDir) {
+                            2 -> "退款金额"
+                            else -> "实付金额"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        text = "¥${formatWalletAmount(bill.payment ?: 0.0)}",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    if (billDiscount > 0.0) {
+                        Text(
+                            text = "已优惠 ¥${formatWalletAmount(billDiscount)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            bill.id?.takeIf { it.isNotBlank() }?.let { id ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "账单编号",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = id,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        IconButton(onClick = { onCopyId(id) }) {
+                            Icon(
+                                imageVector = Icons.Filled.ContentCopy,
+                                contentDescription = "复制账单编号",
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            BillDetailRow("账单类型", billCategoryLabel(billCata, billType).ifBlank { "--" })
+            bill.dev?.name?.takeIf { it.isNotBlank() }?.let { BillDetailRow("关联设备", it) }
+            bill.dev?.id?.takeIf { it.isNotBlank() }?.let { BillDetailRow("设备编号", it) }
+            bill.ep?.name?.takeIf { it.isNotBlank() }?.let { BillDetailRow("所属机构", it) }
+            BillDetailRow("创建时间", formatWalletTimestamp(bill.ctime ?: 0L))
+            bill.utime?.takeIf { it > 0L }?.let { BillDetailRow("更新时间", formatWalletTimestamp(it)) }
+            bill.note?.takeIf { it.isNotBlank() }?.let { BillDetailRow("备注", it) }
+            bill.msg?.takeIf { it.isNotBlank() }?.let { BillDetailRow("说明", it) }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            FilledTonalButton(
+                onClick = onDismiss,
+                shape = shapes.buttonShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp),
+            ) {
+                Text("关闭")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BillDetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
