@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.cloudora.app.pay.AlipayLauncher
 import com.cloudora.app.viewmodel.CloudoraUiState
 import com.cloudora.app.viewmodel.CloudoraViewModel
+import com.cloudora.kmp.config.RemoteClaimConfig
 import com.cloudora.kmp.model.AccScoreRspInfo
 import com.cloudora.kmp.model.DailyConfigItem
 import com.cloudora.kmp.model.DailyRspInfo
@@ -71,9 +72,13 @@ fun PointsScreen(
 ) {
     LaunchedEffect(Unit) {
         viewModel.loadPoints()
+        // 拉取最新云控（claim.buttonMode 等），失败则沿用本地缓存/默认值
+        viewModel.refreshRemoteConfig(manual = false, currentVersionCode = 0)
     }
 
     val context = LocalContext.current
+    val claimConfig: RemoteClaimConfig =
+        uiState.remoteConfig?.claim ?: RemoteClaimConfig()
 
     val taskData = uiState.taskData
     val accScore = taskData?.accScoreRsp
@@ -161,18 +166,31 @@ fun PointsScreen(
                             )
                         }
 
-                        // Mission auto-claim controls masked off for open-source build (daily check-in remains active)
-                        androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
+                        // 领取相关按钮由云控 claim.buttonMode 控制：
+                        // enabled=正常 / disabled=置灰暂停 / hidden=隐藏
+                        if (!claimConfig.isHidden) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Button(
-                                    onClick = {},
-                                    enabled = false,
+                                    onClick = { viewModel.claimAllMissions() },
+                                    enabled = claimConfig.isEnabled && claimConfig.oneTapEnabled &&
+                                        !uiState.autoClaiming && !uiState.isLoading &&
+                                        uiState.claimCooldownSeconds == 0 &&
+                                        missions.any { !isMissionExhausted(taskData, it) },
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text("一键领取全部任务")
+                                    val cooldown = uiState.claimCooldownSeconds
+                                    Text(
+                                        when {
+                                            !claimConfig.isEnabled -> "领取已暂停（云控）"
+                                            !claimConfig.oneTapEnabled -> "一键领取已关闭"
+                                            uiState.autoClaiming -> "一键领取中…"
+                                            cooldown > 0 -> "服务端限流冷却中 ${cooldown}s"
+                                            else -> "一键领取全部任务"
+                                        },
+                                    )
                                 }
 
                                 Row(
@@ -187,31 +205,36 @@ fun PointsScreen(
                                     listOf(0, 5, 8, 10, 15).forEach { seconds ->
                                         FilterChip(
                                             selected = uiState.claimDelaySeconds == seconds,
-                                            onClick = {},
-                                            enabled = false,
+                                            onClick = { viewModel.updateClaimDelay(seconds) },
+                                            enabled = claimConfig.isEnabled && claimConfig.oneTapEnabled,
                                             label = { Text("${seconds}s") },
                                         )
                                     }
                                 }
-                            }
 
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
-                                modifier = Modifier.matchParentSize(),
-                            ) {
-                                androidx.compose.foundation.layout.Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(12.dp),
-                                ) {
+                                if (uiState.claimCooldownSeconds > 0) {
                                     Text(
-                                        text = "开源版暂不开放任务一键领取，仅保留上方每日签到与积分查看",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        text = "刚刚领取太快，服务端返回「请求过于频繁」(-98)。" +
+                                            "已进入本地冷却，冷却结束前不会自动重试。",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
                                     )
                                 }
                             }
+                        } else {
+                            Text(
+                                text = claimConfig.notice.ifBlank { "领取功能已关闭（仅展示任务）" },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        if (claimConfig.isEnabled && claimConfig.notice.isNotBlank()) {
+                            Text(
+                                text = claimConfig.notice,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.secondary,
+                            )
                         }
                     }
                 }
@@ -239,6 +262,9 @@ fun PointsScreen(
                             exhausted = isMissionExhausted(taskData, mission),
                             autoClaiming = uiState.autoClaiming,
                             cooldownSeconds = uiState.claimCooldownSeconds,
+                            claimVisible = !claimConfig.isHidden,
+                            claimPaused = claimConfig.isDisabled,
+                            claimNotice = claimConfig.notice,
                             onClaim = { viewModel.claimMissionScore(mission) },
                         )
                     }
@@ -569,6 +595,9 @@ private fun MissionCard(
     exhausted: Boolean,
     autoClaiming: Boolean,
     cooldownSeconds: Int,
+    claimVisible: Boolean,
+    claimPaused: Boolean,
+    claimNotice: String,
     onClaim: () -> Unit,
 ) {
     OutlinedCard(modifier = Modifier.fillMaxWidth()) {
@@ -626,25 +655,46 @@ private fun MissionCard(
                 }
             }
 
-            androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
-                FilledTonalButton(
-                    onClick = {},
-                    enabled = false,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("领取 +${mission.score ?: 0} 积分")
+            when {
+                !claimVisible -> {
+                    androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth()) {
+                        FilledTonalButton(
+                            onClick = {},
+                            enabled = false,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("领取 +${mission.score ?: 0} 积分")
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                            modifier = Modifier.matchParentSize(),
+                        ) {
+                            androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = claimNotice.ifBlank { "暂未开放领取（仅展示任务）" },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
-                    modifier = Modifier.matchParentSize(),
-                ) {
-                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "暂未开放领取（仅展示任务）",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+
+                else -> {
+                    FilledTonalButton(
+                        onClick = onClaim,
+                        enabled = !claimPaused && !claiming && !autoClaiming && !exhausted &&
+                            cooldownSeconds == 0,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        when {
+                            claimPaused -> Text("领取已暂停（云控）")
+                            claiming -> Text("领取中…")
+                            exhausted -> Text("已领完（次数上限）")
+                            cooldownSeconds > 0 -> Text("限流冷却中 ${cooldownSeconds}s")
+                            else -> Text("领取 +${mission.score ?: 0} 积分")
+                        }
                     }
                 }
             }

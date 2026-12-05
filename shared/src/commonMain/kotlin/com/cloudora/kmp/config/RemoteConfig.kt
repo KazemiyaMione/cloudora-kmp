@@ -23,6 +23,7 @@ data class RemoteConfig(
     val announcement: RemoteAnnouncement = RemoteAnnouncement(),
     val server: RemoteServerConfig = RemoteServerConfig(),
     val killSwitch: RemoteKillSwitch = RemoteKillSwitch(),
+    val claim: RemoteClaimConfig = RemoteClaimConfig(),
 ) {
     fun hasUpdate(currentVersionCode: Int): Boolean =
         latestVersionCode > currentVersionCode && currentVersionCode > 0
@@ -36,9 +37,12 @@ data class RemoteConfig(
     companion object {
         const val DEFAULT_RELEASE_URL = "https://github.com/KazemiyaMione/cloudora-kmp/releases/latest"
 
+        // 顺序很关键：raw.githubusercontent.com 的缓存只有几分钟，
+        // 而 jsDelivr 的 @main 分支缓存最长可达 12 小时，会让"改云控不生效"。
+        // 因此 raw 放第一，jsDelivr 与 gh-proxy 仅作兜底。
         val DEFAULT_CONFIG_URLS: List<String> = listOf(
-            "https://cdn.jsdelivr.net/gh/KazemiyaMione/cloudora-kmp@main/remote-config.json",
             "https://raw.githubusercontent.com/KazemiyaMione/cloudora-kmp/main/remote-config.json",
+            "https://cdn.jsdelivr.net/gh/KazemiyaMione/cloudora-kmp@main/remote-config.json",
             "https://gh-proxy.com/https://raw.githubusercontent.com/KazemiyaMione/cloudora-kmp/main/remote-config.json",
         )
 
@@ -70,6 +74,41 @@ data class RemoteServerConfig(
     val defaultBaseUrl: String = CloudoraConfig.DEFAULT_BASE_URL,
     val backupBaseUrls: List<String> = emptyList(),
 )
+
+/**
+ * 积分任务「领取」相关的云控开关。
+ *
+ * 通过仓库根目录 `remote-config.json` 的 `claim` 段热更新，不需要发版：
+ * ```json
+ * "claim": {
+ *   "buttonMode": "enabled",      // enabled=正常 / disabled=置灰暂停 / hidden=隐藏按钮
+ *   "oneTapEnabled": true,        // 是否显示「一键领取」
+ *   "cooldownSeconds": 300,       // 命中 -98 后的基础冷却秒数
+ *   "notice": ""                  // 任务区顶部提示文案（空则不显示）
+ * }
+ * ```
+ */
+@Serializable
+data class RemoteClaimConfig(
+    val buttonMode: String = "hidden",
+    val oneTapEnabled: Boolean = true,
+    val cooldownSeconds: Int = 300,
+    val notice: String = "",
+) {
+    private fun mode(): String = buttonMode.trim().lowercase()
+
+    /** 隐藏领取按钮。 */
+    val isHidden: Boolean get() = mode() == "hidden"
+
+    /** 按钮置灰（可见但不可点）。 */
+    val isDisabled: Boolean get() = mode() == "disabled"
+
+    /** 正常可领取。 */
+    val isEnabled: Boolean get() = !isHidden && !isDisabled
+
+    /** 冷却秒数（做一层容错，避免云控配成 0/负数导致逻辑异常）。 */
+    val safeCooldownSeconds: Int get() = cooldownSeconds.coerceIn(30, 7200)
+}
 
 @Serializable
 data class RemoteKillSwitch(

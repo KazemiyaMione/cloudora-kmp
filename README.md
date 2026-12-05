@@ -37,6 +37,39 @@
   - 支付宝代扣签约（`OpenAuthTask` + 官方支付宝小程序入口）与解约
 - **积分与签到**
   - 个人积分余额、每日签到、积分明细、积分抵扣开关与支付宝代金券入口
+  - 积分任务领取按钮由**云控**（`remote-config.json` 的 `claim` 段）实时控制：可正常开启 / 置灰暂停 / 完全隐藏，无需发版
+
+## 云控配置（remote-config.json）
+
+App 启动时会从仓库根目录的 [`remote-config.json`](remote-config.json) 拉取配置（jsDelivr → GitHub Raw → gh-proxy 三个地址依次尝试），
+修改该文件即可**不发版**地控制客户端行为；网络失败时使用本地缓存/内置默认值。
+
+| 字段 | 作用 |
+|---|---|
+| `minSupportedVersionCode` / `latestVersionCode` / `latestVersionName` / `forceUpdate` / `downloadUrl` / `changelog` | 版本更新与强制更新 |
+| `announcement` | 首页公告 |
+| `server.defaultBaseUrl` / `server.backupBaseUrls` | 服务器域名热更新 |
+| `killSwitch` | 紧急熔断（停服） |
+| `claim` | **积分任务领取按钮的云控开关**（见下） |
+
+### `claim` 段
+
+```json
+"claim": {
+  "buttonMode": "hidden",
+  "oneTapEnabled": true,
+  "cooldownSeconds": 300,
+  "notice": ""
+}
+```
+
+- `buttonMode`：`enabled` 正常领取 / `disabled` 置灰暂停 / `hidden` 隐藏领取按钮（默认，fail-closed）
+- `oneTapEnabled`：是否显示「一键领取」
+- `cooldownSeconds`：命中服务端 `-98 请求过于频繁` 后的基础冷却秒数（30~7200，连续限流会自动递增）
+- `notice`：任务区提示文案，空则不显示
+
+> 领取请求的签名与真实请求格式与 3.1.10 客户端一致；开源仓库默认 `hidden`，维护者按需改为 `enabled` 即可开启。
+> App 在**启动时**和**进入积分页时**都会刷新云控，所以改完 `remote-config.json` 后回到积分页（或重启 App）即可生效。
 
 ## 项目架构
 

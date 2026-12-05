@@ -53,4 +53,54 @@ class RemoteConfigTest {
         assertEquals("n-1", cfg.announcement.id)
         assertEquals(2, cfg.server.backupBaseUrls.size)
     }
+
+    @Test
+    fun claimConfigDefaultsToHiddenWhenMissing() {
+        val cfg = RemoteConfig.parseOrNull("{\"schemaVersion\":1}")
+        assertNotNull(cfg)
+        // 缺省 fail-closed：没配置 claim 时不开放领取
+        assertTrue(cfg.claim.isHidden)
+        assertFalse(cfg.claim.isEnabled)
+        assertTrue(cfg.claim.oneTapEnabled)
+        assertEquals(300, cfg.claim.safeCooldownSeconds)
+    }
+
+    @Test
+    fun claimConfigParsesThreeButtonModes() {
+        fun parse(mode: String): RemoteClaimConfig {
+            val cfg = RemoteConfig.parseOrNull(
+                "{\"claim\":{\"buttonMode\":\"$mode\",\"oneTapEnabled\":false," +
+                    "\"cooldownSeconds\":120,\"notice\":\"维护中\"}}",
+            )
+            assertNotNull(cfg)
+            return cfg.claim
+        }
+
+        parse("enabled").let {
+            assertTrue(it.isEnabled)
+            assertFalse(it.isHidden)
+            assertFalse(it.isDisabled)
+            assertEquals(120, it.safeCooldownSeconds)
+            assertEquals("维护中", it.notice)
+            assertFalse(it.oneTapEnabled)
+        }
+        parse("disabled").let {
+            assertTrue(it.isDisabled)
+            assertFalse(it.isEnabled)
+        }
+        parse("hidden").let {
+            assertTrue(it.isHidden)
+            assertFalse(it.isEnabled)
+        }
+        // 大小写/空格容错
+        parse(" ENABLED ").let { assertTrue(it.isEnabled) }
+    }
+
+    @Test
+    fun claimCooldownIsClampedToSafeRange() {
+        val tooSmall = RemoteConfig.parseOrNull("{\"claim\":{\"cooldownSeconds\":0}}")!!.claim
+        assertEquals(30, tooSmall.safeCooldownSeconds)
+        val tooBig = RemoteConfig.parseOrNull("{\"claim\":{\"cooldownSeconds\":999999}}")!!.claim
+        assertEquals(7200, tooBig.safeCooldownSeconds)
+    }
 }

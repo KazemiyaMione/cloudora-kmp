@@ -11,6 +11,7 @@ import com.cloudora.kmp.model.AccountSignData
 import com.cloudora.kmp.model.BillData
 import com.cloudora.kmp.model.DeviceDetailData
 import com.cloudora.kmp.model.DeviceRunStatus
+import com.cloudora.kmp.config.RemoteClaimConfig
 import com.cloudora.kmp.model.MasterData
 import com.cloudora.kmp.model.MissionInfo
 import com.cloudora.kmp.model.PGAgreementType
@@ -1070,8 +1071,25 @@ class CloudoraViewModel(
      * 调用前提：广告 SDK 的奖励回调已经触发（由界面层的 [com.cloudora.app.ad.RewardedAdGate] 保证）。
      * 本方法不做任何广告结果伪造，只按原 App 语义上报奖励。
      */
+    /** 当前云控的领取配置（拉取失败时用本地默认值）。 */
+    private fun claimConfig(): RemoteClaimConfig =
+        _uiState.value.remoteConfig?.claim ?: RemoteClaimConfig()
+
     fun claimMissionScore(mission: MissionInfo) {
         if (_uiState.value.claimingMissionId != null) return
+        val cfg = claimConfig()
+        if (!cfg.isEnabled) {
+            _uiState.update {
+                it.copy(
+                    errorMessage = if (cfg.isHidden) {
+                        "领取功能已通过云控关闭"
+                    } else {
+                        "领取功能已通过云控暂停，请稍后再试"
+                    },
+                )
+            }
+            return
+        }
         if (_uiState.value.claimCooldownSeconds > 0) {
             _uiState.update {
                 it.copy(errorMessage = "服务端限流冷却中，请 ${it.claimCooldownSeconds} 秒后再试")
@@ -1126,11 +1144,12 @@ class CloudoraViewModel(
     /** 进入领取冷却并每秒刷新剩余时间（按连续限流次数递增，避免越试越久）。 */
     private fun enterClaimCooldown() {
         consecutiveRateLimits = (consecutiveRateLimits + 1).coerceAtMost(4)
+        val base = claimConfig().safeCooldownSeconds
         val seconds = when (consecutiveRateLimits) {
-            1 -> 300
-            2 -> 900
-            else -> 1800
-        }
+            1 -> base
+            2 -> base * 3
+            else -> base * 6
+        }.coerceAtMost(21_600)
         claimCooldownJob?.cancel()
         _uiState.update { it.copy(claimCooldownSeconds = seconds) }
         claimCooldownJob = viewModelScope.launch {
@@ -1149,6 +1168,15 @@ class CloudoraViewModel(
      */
     fun claimAllMissions() {
         if (_uiState.value.autoClaiming || _uiState.value.claimingMissionId != null) return
+        val cfg = claimConfig()
+        if (!cfg.isEnabled) {
+            _uiState.update { it.copy(errorMessage = "领取功能已通过云控暂停") }
+            return
+        }
+        if (!cfg.oneTapEnabled) {
+            _uiState.update { it.copy(errorMessage = "一键领取已关闭，请逐个领取") }
+            return
+        }
         if (_uiState.value.claimCooldownSeconds > 0) {
             _uiState.update {
                 it.copy(errorMessage = "服务端限流冷却中，请 ${it.claimCooldownSeconds} 秒后再试")

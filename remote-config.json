@@ -20,6 +20,12 @@
       "https://i.hnkzy.com"
     ]
   },
+  "claim": {
+    "buttonMode": "enabled",
+    "oneTapEnabled": true,
+    "cooldownSeconds": 300,
+    "notice": ""
+  },
   "killSwitch": {
     "enabled": false,
     "title": "应用已停止服务",
