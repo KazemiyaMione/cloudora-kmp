@@ -14,8 +14,8 @@ android {
         applicationId = "com.cloudora.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 10003
-        versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.3"
+        versionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull() ?: 10005
+        versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.5"
     }
 
     signingConfigs {

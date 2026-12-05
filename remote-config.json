@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "minSupportedVersionCode": 10002,
-  "latestVersionCode": 10004,
-  "latestVersionName": "1.0.4",
+  "latestVersionCode": 10005,
+  "latestVersionName": "1.0.5",
   "forceUpdate": false,
   "downloadUrl": "https://github.com/KazemiyaMione/cloudora-kmp/releases/latest",
   "changelog": "新增云控中心：支持应用内版本更新检测、手动检查更新、首页远程公告、服务器域名热更新与紧急熔断开关。",
@@ -21,7 +21,7 @@
     ]
   },
   "claim": {
-    "buttonMode": "disabled",
+    "buttonMode": "enabled",
     "oneTapEnabled": true,
     "cooldownSeconds": 300,
     "notice": ""
