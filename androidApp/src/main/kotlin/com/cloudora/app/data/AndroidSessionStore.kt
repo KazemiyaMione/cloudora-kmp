@@ -89,6 +89,18 @@ class AndroidSessionStore(context: Context) : SessionStore {
             prefs.edit().putString(KEY_LOCAL_AVATAR_PATH, value.trim()).apply()
         }
 
+    var cachedRemoteConfigJson: String
+        get() = prefs.getString(KEY_REMOTE_CONFIG_JSON, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_REMOTE_CONFIG_JSON, value).apply()
+        }
+
+    var dismissedAnnouncementId: String
+        get() = prefs.getString(KEY_DISMISSED_ANNOUNCEMENT_ID, "") ?: ""
+        set(value) {
+            prefs.edit().putString(KEY_DISMISSED_ANNOUNCEMENT_ID, value.trim()).apply()
+        }
+
     override fun clearAuth() {
         prefs.edit()
             .remove(KEY_TOKEN)
@@ -115,5 +127,7 @@ class AndroidSessionStore(context: Context) : SessionStore {
         const val KEY_THEME_DYNAMIC = "theme_dynamic"
         const val KEY_THEME_SHAPE = "theme_shape"
         const val KEY_LOCAL_AVATAR_PATH = "local_avatar_path"
+        const val KEY_REMOTE_CONFIG_JSON = "remote_config_json"
+        const val KEY_DISMISSED_ANNOUNCEMENT_ID = "dismissed_announcement_id"
     }
 }

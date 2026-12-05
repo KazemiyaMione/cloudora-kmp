@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.alipay.sdk.app.OpenAuthTask
 import com.cloudora.app.pay.AlipayLauncher
+import com.cloudora.kmp.config.RemoteConfig
+import com.cloudora.kmp.config.RemoteConfigFetcher
 import com.cloudora.kmp.model.AccountSignData
 import com.cloudora.kmp.model.BillData
 import com.cloudora.kmp.model.DeviceDetailData
@@ -99,6 +101,11 @@ data class CloudoraUiState(
     val claimCooldownSeconds: Int = 0,
     /** 本机自定义头像文件路径（为空则使用账号服务端头像）。 */
     val localAvatarPath: String = "",
+    /** 云控配置（版本更新 / 公告 / 域名热更新 / 紧急熔断）。 */
+    val remoteConfig: RemoteConfig? = null,
+    val dismissedAnnouncementId: String = "",
+    val isCheckingUpdate: Boolean = false,
+    val showUpdateDialog: Boolean = false,
 )
 
 class CloudoraViewModel(
@@ -112,7 +119,7 @@ class CloudoraViewModel(
     private var claimCooldownJob: Job? = null
     /** 连续被限流的次数：1→300s，2→900s，之后 1800s。 */
     private var consecutiveRateLimits: Int = 0
-
+    private val remoteConfigFetcher = RemoteConfigFetcher()
 
     private val _uiState = MutableStateFlow(
         CloudoraUiState(
@@ -121,6 +128,12 @@ class CloudoraViewModel(
             baseUrl = sessionStore.baseUrl.ifBlank { CloudoraConfig.DEFAULT_BASE_URL },
             uid = sessionStore.uid,
             localAvatarPath = (sessionStore as? com.cloudora.app.data.AndroidSessionStore)?.localAvatarPath.orEmpty(),
+            remoteConfig = (sessionStore as? com.cloudora.app.data.AndroidSessionStore)
+                ?.cachedRemoteConfigJson
+                ?.let { RemoteConfig.parseOrNull(it) },
+            dismissedAnnouncementId = (sessionStore as? com.cloudora.app.data.AndroidSessionStore)
+                ?.dismissedAnnouncementId
+                .orEmpty(),
         ),
     )
     val uiState: StateFlow<CloudoraUiState> = _uiState.asStateFlow()
@@ -128,6 +141,65 @@ class CloudoraViewModel(
     fun acceptDisclaimer() {
         sessionStore.disclaimerAccepted = true
         _uiState.update { it.copy(disclaimerAccepted = true) }
+    }
+
+    fun refreshRemoteConfig(
+        manual: Boolean = false,
+        currentVersionCode: Int = 0,
+    ) {
+        viewModelScope.launch {
+            if (manual) {
+                _uiState.update { it.copy(isCheckingUpdate = true) }
+            }
+            remoteConfigFetcher.fetch().fold(
+                onSuccess = { (cfg, rawJson) ->
+                    (sessionStore as? com.cloudora.app.data.AndroidSessionStore)?.cachedRemoteConfigJson = rawJson
+
+                    // Server domain hot-update: only auto-switch if user is on a known default domain
+                    val remoteDefault = cfg.server.defaultBaseUrl.trim().trimEnd('/')
+                    val currentUrl = sessionStore.baseUrl.trim().trimEnd('/')
+                    val isKnownDefault = currentUrl.isEmpty() ||
+                        currentUrl.equals(CloudoraConfig.DEFAULT_BASE_URL, ignoreCase = true) ||
+                        currentUrl.equals(CloudoraConfig.BACKUP_BASE_URL, ignoreCase = true)
+                    if (remoteDefault.isNotEmpty() && isKnownDefault && !remoteDefault.equals(currentUrl, ignoreCase = true)) {
+                        sessionStore.baseUrl = remoteDefault
+                    }
+
+                    val hasUpdate = cfg.hasUpdate(currentVersionCode)
+                    _uiState.update { current ->
+                        current.copy(
+                            remoteConfig = cfg,
+                            baseUrl = sessionStore.baseUrl.ifBlank { CloudoraConfig.DEFAULT_BASE_URL },
+                            isCheckingUpdate = false,
+                            showUpdateDialog = hasUpdate || current.showUpdateDialog,
+                            statusMessage = when {
+                                manual && !hasUpdate -> "当前已是最新版本"
+                                else -> current.statusMessage
+                            },
+                        )
+                    }
+                },
+                onFailure = {
+                    _uiState.update { current ->
+                        current.copy(
+                            isCheckingUpdate = false,
+                            errorMessage = if (manual) "检查更新失败，请检查网络后重试" else current.errorMessage,
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update { it.copy(showUpdateDialog = false) }
+    }
+
+    fun dismissAnnouncement(id: String) {
+        val trimmed = id.trim()
+        if (trimmed.isEmpty()) return
+        (sessionStore as? com.cloudora.app.data.AndroidSessionStore)?.dismissedAnnouncementId = trimmed
+        _uiState.update { it.copy(dismissedAnnouncementId = trimmed) }
     }
 
     fun setBaseUrl(url: String) {

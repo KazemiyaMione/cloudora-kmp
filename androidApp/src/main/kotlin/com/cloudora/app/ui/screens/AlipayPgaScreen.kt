@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -89,6 +90,8 @@ fun AlipayPgaScreen(
     uiState: CloudoraUiState,
     viewModel: CloudoraViewModel,
     themeConfig: CloudoraThemeConfig = CloudoraThemeConfig(),
+    appVersionName: String = "1.0.3",
+    onCheckUpdate: () -> Unit = {},
     onOpenThemeCustomizer: () -> Unit = {},
     onLogout: () -> Unit,
 ) {
@@ -712,7 +715,7 @@ fun AlipayPgaScreen(
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = "关于与开源仓库",
+                                    text = "关于与开源仓库 (v$appVersionName)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -724,6 +727,21 @@ fun AlipayPgaScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                        }
+
+                        Button(
+                            onClick = onCheckUpdate,
+                            enabled = !uiState.isCheckingUpdate,
+                            shape = LocalExpressiveShapes.current.buttonShape,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (uiState.isCheckingUpdate) "正在检查更新..." else "检查更新")
                         }
 
                         Row(
