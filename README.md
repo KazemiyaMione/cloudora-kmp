@@ -73,18 +73,19 @@ cloudora-kmp/
 # 1. 运行 KMP 共享模块单元测试
 ./gradlew :shared:jvmTest
 
-# 2. 构建 Debug APK
-./gradlew :androidApp:assembleDebug
+# 2. 构建 Release APK
+./gradlew :androidApp:assembleRelease
 ```
 
-产物位于：`androidApp/build/outputs/apk/debug/androidApp-debug.apk`
+产物位于：`androidApp/build/outputs/apk/release/androidApp-release.apk`
 
 ## GitHub Actions 自动打包
 
 本仓库内置 [android-build.yml](.github/workflows/android-build.yml)：
 
-- 每次推送到 `main` / `master`、提交 PR 或手动触发 `workflow_dispatch` 时，自动执行单元测试并构建 Debug APK，产物上传至 **Actions Artifacts**。
-- 当推送 `v*` 标签（例如 `v1.0.0`）时，自动创建 **GitHub Release** 并附带 APK 文件。
+- 每次推送到 `main` / `master`、提交 PR 或手动触发 `workflow_dispatch` 时，自动执行单元测试并构建 **Release APK**，产物上传至 **Actions Artifacts**。
+- 当推送 `v*` 标签（例如 `v1.0.1`）时，自动创建 **GitHub Release** 并附带 `cloudora-kmp-<tag>-release.apk`。
+- 如需使用正式签名证书，可在仓库 **Settings → Secrets and variables → Actions** 中配置 `KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`（未配置时自动使用默认签名保证可直接安装）。
 
 ## 免责声明与开源协议
 
