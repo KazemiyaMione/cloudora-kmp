@@ -33,12 +33,13 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Decode release keystore (if configured in Secrets)
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release.jks"
-          echo "SIGNING_STORE_FILE=${RUNNER_TEMP}/release.jks" >> "$GITHUB_ENV"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/release.jks"
+            echo "SIGNING_STORE_FILE=${RUNNER_TEMP}/release.jks" >> "$GITHUB_ENV"
+          fi
 
       - name: Run shared JVM unit tests
         run: ./gradlew :shared:jvmTest --stacktrace
