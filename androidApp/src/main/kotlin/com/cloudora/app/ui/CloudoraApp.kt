@@ -115,7 +115,10 @@ fun CloudoraApp(
     var showThemeSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        viewModel.refreshRemoteConfig(manual = false, currentVersionCode = appVersion.code)
+        while (true) {
+            viewModel.refreshRemoteConfig(manual = false, currentVersionCode = appVersion.code)
+            kotlinx.coroutines.delay(5 * 60_000L)
+        }
     }
 
     // 1. Emergency Kill Switch / Min Supported Version Gate — blocks entire app when enabled

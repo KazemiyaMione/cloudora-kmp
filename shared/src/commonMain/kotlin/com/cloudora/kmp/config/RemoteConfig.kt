@@ -8,6 +8,7 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -37,13 +38,16 @@ data class RemoteConfig(
     companion object {
         const val DEFAULT_RELEASE_URL = "https://github.com/KazemiyaMione/cloudora-kmp/releases/latest"
 
-        // 顺序很关键：raw.githubusercontent.com 的缓存只有几分钟，
-        // 而 jsDelivr 的 @main 分支缓存最长可达 12 小时，会让"改云控不生效"。
-        // 因此 raw 放第一，jsDelivr 与 gh-proxy 仅作兜底。
+        // 顺序很关键：优先低缓存直连/国内反代源（单源 4.5s 超时快速切换），
+        // 最后用多个 jsDelivr CDN 节点兜底，兼顾实时性与国内网络连通率。
         val DEFAULT_CONFIG_URLS: List<String> = listOf(
             "https://raw.githubusercontent.com/KazemiyaMione/cloudora-kmp/main/remote-config.json",
-            "https://cdn.jsdelivr.net/gh/KazemiyaMione/cloudora-kmp@main/remote-config.json",
+            "https://ghfast.top/https://raw.githubusercontent.com/KazemiyaMione/cloudora-kmp/main/remote-config.json",
             "https://gh-proxy.com/https://raw.githubusercontent.com/KazemiyaMione/cloudora-kmp/main/remote-config.json",
+            "https://mirror.ghproxy.com/https://raw.githubusercontent.com/KazemiyaMione/cloudora-kmp/main/remote-config.json",
+            "https://fastly.jsdelivr.net/gh/KazemiyaMione/cloudora-kmp@main/remote-config.json",
+            "https://cdn.jsdelivr.net/gh/KazemiyaMione/cloudora-kmp@main/remote-config.json",
+            "https://gcore.jsdelivr.net/gh/KazemiyaMione/cloudora-kmp@main/remote-config.json",
         )
 
         val json: Json = Json {
@@ -132,14 +136,23 @@ class RemoteConfigFetcher(
         for (url in configUrls) {
             try {
                 val sep = if (url.contains('?')) '&' else '?'
-                val resp = httpClient.get("$url${sep}_t=$bust") {
-                    header(HttpHeaders.CacheControl, "no-cache")
+                val text = withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
+                    val resp = httpClient.get("$url${sep}_t=$bust") {
+                        header(HttpHeaders.CacheControl, "no-cache")
+                    }
+                    if (!resp.status.isSuccess()) {
+                        lastError = IllegalStateException("HTTP ${resp.status.value} from $url")
+                        null
+                    } else {
+                        resp.bodyAsText()
+                    }
                 }
-                if (!resp.status.isSuccess()) {
-                    lastError = IllegalStateException("HTTP ${resp.status.value} from $url")
+                if (text == null) {
+                    if (lastError == null) {
+                        lastError = IllegalStateException("Timeout from $url")
+                    }
                     continue
                 }
-                val text = resp.bodyAsText()
                 val parsed = RemoteConfig.parseOrNull(text)
                 if (parsed != null) {
                     return@runCatching parsed to text
@@ -155,5 +168,9 @@ class RemoteConfigFetcher(
 
     fun close() {
         httpClient.close()
+    }
+
+    private companion object {
+        const val PER_SOURCE_TIMEOUT_MS = 4_500L
     }
 }
