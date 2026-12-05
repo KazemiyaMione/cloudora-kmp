@@ -7,9 +7,9 @@
   "downloadUrl": "https://github.com/KazemiyaMione/cloudora-kmp/releases/latest",
   "changelog": "新增云控中心：支持应用内版本更新检测、手动检查更新、首页远程公告、服务器域名热更新与紧急熔断开关。",
   "announcement": {
-    "id": "welcome-1.0.3",
+    "id": "notice-default",
     "enabled": false,
-    "title": "版本公告",
+    "title": "公告",
     "message": "欢迎使用 Cloudora KMP 开源客户端！",
     "linkUrl": "https://github.com/KazemiyaMione/cloudora-kmp"
   },
