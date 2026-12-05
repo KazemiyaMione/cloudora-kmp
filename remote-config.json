@@ -27,7 +27,7 @@
     "notice": ""
   },
   "killSwitch": {
-    "enabled": false,
+    "enabled": true,
     "title": "应用已停止服务",
     "message": "当前客户端已通过远程配置暂停使用，请前往仓库查看最新公告。",
     "linkUrl": "https://github.com/KazemiyaMione/cloudora-kmp"
